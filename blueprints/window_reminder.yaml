@@ -7,7 +7,7 @@ blueprint:
     to all persons.
 
     Leaving: When everyone leaves home with a window still open, an immediate alert is
-    broadcast to all persons.
+    broadcast to all persons (can be turned off with "Leaving Alert").
 
     Reminder: While a window is open and someone is home, a repeating reminder is sent
     at the configured interval (reminderHomeOrAll type – notifies persons currently home,
@@ -108,6 +108,15 @@ blueprint:
           step: 5
           unit_of_measurement: min
           mode: box
+    leaving_alert:
+      name: Leaving Alert
+      description: >
+        Send the immediate notification when everyone leaves home while the
+        window is still open. Turn off when another automation (e.g. an alarm
+        system) already reports open windows on leaving.
+      default: true
+      selector:
+        boolean: {}
     cancel_action_id:
       name: Cancel Action ID
       description: >
@@ -166,6 +175,7 @@ variables:
   reminder_interval_heating: !input reminder_interval_heating
   reminder_interval_default: !input reminder_interval_default
   window_name: !input window_name
+  leaving_alert: !input leaving_alert
 
   is_window_open: >
     {{ expand(window_sensors)
@@ -233,7 +243,7 @@ action:
 
       - alias: Leaving – everyone left home with window still open
         conditions:
-          - "{{ trigger.id == 'presence_changed' and not is_home and is_window_open }}"
+          - "{{ trigger.id == 'presence_changed' and not is_home and is_window_open and leaving_alert }}"
         sequence:
           - action: script.turn_on
             target:
