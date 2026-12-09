@@ -408,7 +408,7 @@ variables:
     {{ is_state(active_tod, 'on') and ev > 0
        and (ev - now() | as_timestamp) <= wake_pre_roll | float(0) * 60 }}
 
-  in_night_window: "{{ is_state(active_tod, 'on') or approaching_bedtime }}"
+  in_night_window: "{{ (is_state(active_tod, 'on') and not approaching_wake) or approaching_bedtime }}"
 
   bed_score: >-
     {% set ns = namespace(score=0) %}
