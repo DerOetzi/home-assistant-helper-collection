@@ -176,6 +176,7 @@ variables:
   reminder_interval_default: !input reminder_interval_default
   window_name: !input window_name
   leaving_alert: !input leaving_alert
+  notification_tag: "{{ this.entity_id | replace('.', '_') }}"
 
   is_window_open: >
     {{ expand(window_sensors)
@@ -225,6 +226,16 @@ action:
         conditions:
           - "{{ trigger.id == 'cancelled' }}"
         sequence:
+          - alias: Clear the reminder on all phones
+            action: script.turn_on
+            target:
+              entity_id: !input notify_dispatcher
+            data:
+              variables:
+                notify_type: alert
+                message: clear_notification
+                extra_data:
+                  tag: "{{ notification_tag }}"
           - stop: "Reminders cancelled by user"
 
       - alias: Alarm – window opened while nobody is home
@@ -240,6 +251,8 @@ action:
                 title: Fenster offen
                 message: "{{ window_name }} ist geöffnet und niemand ist zu Hause!"
                 reminder_count: 0
+                extra_data:
+                  tag: "{{ notification_tag }}"
 
       - alias: Leaving – everyone left home with window still open
         conditions:
@@ -254,10 +267,36 @@ action:
                 title: Fenster offen
                 message: "Das Haus wurde verlassen und {{ window_name }} ist noch geöffnet!"
                 reminder_count: 0
+                extra_data:
+                  tag: "{{ notification_tag }}"
 
   - alias: Run custom action on window open
     if: "{{ trigger.id == 'window_changed' and is_window_open }}"
     then: !input on_window_open_actions
+
+  - alias: Clear the notification once the window has been open long enough to have caused one
+    if:
+      - "{{ trigger.id == 'window_changed' and not is_window_open }}"
+      - >
+        {% set intervals = [reminder_interval_heating | int(0),
+                            reminder_interval_default | int(0)]
+                           | select('>', 0) | list %}
+        {% set opened = trigger.from_state.last_changed
+                        if trigger.from_state is not none else now() %}
+        {{ not is_home
+           or (intervals | count > 0
+               and (now() - opened).total_seconds() >= (intervals | min) * 60) }}
+    then:
+      - alias: Clear the reminder on all phones
+        action: script.turn_on
+        target:
+          entity_id: !input notify_dispatcher
+        data:
+          variables:
+            notify_type: alert
+            message: clear_notification
+            extra_data:
+              tag: "{{ notification_tag }}"
 
   - alias: Run custom action on window close
     if: "{{ trigger.id == 'window_changed' and not is_window_open }}"
@@ -316,3 +355,4 @@ action:
                 actions:
                   - action: !input cancel_action_id
                     title: Erinnerung beenden
+                tag: "{{ notification_tag }}"

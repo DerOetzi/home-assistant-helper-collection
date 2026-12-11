@@ -324,6 +324,7 @@ variables:
   finished_message: !input finished_message
   cleanup_message: !input cleanup_message
   empty_reminder_message: !input empty_reminder_message
+  notification_tag: "{{ this.entity_id | replace('.', '_') }}"
 
 trigger:
   - id: machine_started
@@ -365,6 +366,16 @@ action:
               entity_id: !input status_entity
             data:
               value: "Aus"
+      - alias: Clear the reminder on all phones
+        action: script.turn_on
+        target:
+          entity_id: !input notify_dispatcher
+        data:
+          variables:
+            notify_type: alert
+            message: clear_notification
+            extra_data:
+              tag: "{{ notification_tag }}"
       - stop: "Reminders cancelled by user"
 
   - alias: Send door-open notification if in notification mode and appliance is running
@@ -378,16 +389,33 @@ action:
           entity_id: !input notify_dispatcher
         data:
           variables:
-            notify_type: reminderHome
+            notify_type: reminderHomeOrAll
             title: !input door_open_title
             message: !input door_open_message
             reminder_count: 0
+            extra_data:
+              tag: "{{ notification_tag }}_door"
 
   - alias: Stop if door opened while appliance is not running (stops empty reminders)
     if:
       - "{{ trigger.id == 'door_opened' }}"
       - "{{ states(power_sensor) | float(0) <= standby_power_limit | float(0) }}"
     then:
+      - alias: Clear the reminder if one was pending (or the status is unknown)
+        if: >
+          {{ status_entity == {}
+             or (states(status_entity) or '').startswith('Nicht geleert') }}
+        then:
+          - alias: Clear the reminder on all phones
+            action: script.turn_on
+            target:
+              entity_id: !input notify_dispatcher
+            data:
+              variables:
+                notify_type: alert
+                message: clear_notification
+                extra_data:
+                  tag: "{{ notification_tag }}"
       - alias: Update status to off
         if: "{{ status_entity != {} }}"
         then:
@@ -528,6 +556,7 @@ action:
                 actions:
                   - action: !input cancel_action_id
                     title: Erinnerung beenden
+                tag: "{{ notification_tag }}"
 
         - alias: Stop and update status if no empty reminders are needed
           if: >
@@ -581,4 +610,14 @@ action:
                     entity_id: !input status_entity
                   data:
                     value: "Aus"
+            - alias: Clear the reminder on all phones
+              action: script.turn_on
+              target:
+                entity_id: !input notify_dispatcher
+              data:
+                variables:
+                  notify_type: alert
+                  message: clear_notification
+                  extra_data:
+                    tag: "{{ notification_tag }}"
             - stop: "Appliance emptied or reminders cancelled by user"

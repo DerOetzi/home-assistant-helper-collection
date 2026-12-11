@@ -153,6 +153,7 @@ variables:
   alarm_sensors: !input alarm_sensors
   alarm_title: !input alarm_title
   alarm_message: !input alarm_message
+  notification_tag: "{{ this.entity_id | replace('.', '_') }}"
   repeat_interval: !input repeat_interval
   tts_engine: !input tts_engine
   tts_players: !input tts_players
@@ -206,6 +207,7 @@ action:
                 actions:
                   - action: !input cancel_action_id
                     title: Alarm quittieren
+                tag: "{{ notification_tag }}"
 
         - alias: Announce on media players
           if: "{{ tts_enabled }}"
@@ -256,6 +258,16 @@ action:
                         continue_on_error: true
             - if: "{{ acknowledged_during_tts }}"
               then:
+                - alias: Clear the alert on all phones
+                  action: script.turn_on
+                  target:
+                    entity_id: !input notify_dispatcher
+                  data:
+                    variables:
+                      notify_type: alert
+                      message: clear_notification
+                      extra_data:
+                        tag: "{{ notification_tag }}"
                 - stop: "Alarm acknowledged by user"
 
         - alias: Stop if repeat is disabled
@@ -286,4 +298,17 @@ action:
         - alias: Stop loop if alarm cleared or acknowledged
           if: "{{ wait.trigger is not none }}"
           then:
+            - alias: Clear the alert on all phones once acknowledged (a cleared alarm stays visible)
+              if: "{{ wait.trigger.event is defined }}"
+              then:
+                - alias: Clear the alert
+                  action: script.turn_on
+                  target:
+                    entity_id: !input notify_dispatcher
+                  data:
+                    variables:
+                      notify_type: alert
+                      message: clear_notification
+                      extra_data:
+                        tag: "{{ notification_tag }}"
             - stop: "Alarm cleared or acknowledged"

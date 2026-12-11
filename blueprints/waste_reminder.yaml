@@ -152,6 +152,7 @@ variables:
   hint_text: !input hint_text
   reminder_status: !input reminder_status
   reminder_interval: !input reminder_interval
+  notification_tag: "{{ this.entity_id | replace('.', '_') }}"
 
 triggers:
   - id: reminder
@@ -226,6 +227,16 @@ actions:
               entity_id: !input reminder_status
             data:
               value: ""
+      - alias: Clear the reminder on all phones
+        action: script.turn_on
+        target:
+          entity_id: !input notify_dispatcher
+        data:
+          variables:
+            notify_type: alert
+            message: clear_notification
+            extra_data:
+              tag: "{{ notification_tag }}"
       - stop: "Reminder confirmed by user"
 
   - alias: Keep the persistent hint in sync
@@ -240,6 +251,21 @@ actions:
   - alias: Stop when no pickup is due
     if: "{{ not due }}"
     then:
+      - alias: Clear a reminder that is still pending
+        if: >
+          {{ reminder_status != {}
+             and states(reminder_status) not in ['', 'unknown', 'unavailable'] }}
+        then:
+          - alias: Clear the reminder on all phones
+            action: script.turn_on
+            target:
+              entity_id: !input notify_dispatcher
+            data:
+              variables:
+                notify_type: alert
+                message: clear_notification
+                extra_data:
+                  tag: "{{ notification_tag }}"
       - alias: Clear reminder status
         if: "{{ reminder_status != {} }}"
         then:
@@ -278,6 +304,7 @@ actions:
                 actions:
                   - action: !input cancel_action_id
                     title: Erinnerung beenden
+                tag: "{{ notification_tag }}"
 
         - alias: Mark the reminder as running
           if: "{{ repeat.index == 1 and reminder_status != {} }}"
@@ -318,4 +345,14 @@ actions:
                     entity_id: !input reminder_status
                   data:
                     value: ""
+            - alias: Clear the reminder on all phones
+              action: script.turn_on
+              target:
+                entity_id: !input notify_dispatcher
+              data:
+                variables:
+                  notify_type: alert
+                  message: clear_notification
+                  extra_data:
+                    tag: "{{ notification_tag }}"
             - stop: "Reminder confirmed by user"
