@@ -237,6 +237,18 @@ blueprint:
           unit_of_measurement: min
           mode: box
 
+    silent_repeats:
+      name: Silent Repeats (Android)
+      description: >
+        Repeated reminders replace the previous notification. When enabled,
+        a replacement stays silent (no sound, vibration or pop-up) as long as
+        the previous notification is still shown; a dismissed notification
+        alerts again on the next repeat. Uses alert_once of the Android
+        Companion App, no effect on iOS.
+      default: false
+      selector:
+        boolean: {}
+
     finished_message:
       name: Finished Message
       description: >
@@ -319,6 +331,7 @@ variables:
   off_power_limit: !input off_power_limit
   empty_reminder_enabled: !input empty_reminder_enabled
   empty_reminder_interval: !input empty_reminder_interval
+  silent_repeats: !input silent_repeats
   door_sensor_mode: !input door_sensor_mode
   appliance_name: !input appliance_name
   finished_message: !input finished_message
@@ -557,6 +570,7 @@ action:
                   - action: !input cancel_action_id
                     title: Erinnerung beenden
                 tag: "{{ notification_tag }}"
+                alert_once: "{{ silent_repeats | bool }}"
 
         - alias: Stop and update status if no empty reminders are needed
           if: >
