@@ -2,15 +2,16 @@ blueprint:
   name: Moisture Alert
   description: >
     Monitors a soil moisture sensor and sends a presence-aware notification
-    when moisture drops below a configurable threshold. Repeats the alert
-    after a configurable interval as long as the problem persists.
+    when moisture drops below a configurable threshold. While the soil stays
+    dry the reminder repeats at a configurable interval; every repeat replaces
+    the previous notification (same tag) instead of stacking up.
 
-    The last alert timestamp is persisted in an input_datetime helper so
-    the interval survives HA restarts.
+    The reminder ends only when the plant has been watered (moisture back
+    above threshold + recovery margin); the notification is then cleared on
+    all phones. There is no cancel button.
 
-    REQUIRES: One input_datetime helper (date + time) per plant instance,
-    e.g. input_datetime.last_moisture_alert_monstera. Create it once in
-    Settings → Helpers.
+    After a Home Assistant restart the reminder resumes if the soil is still
+    dry.
 
     NOTIFICATION ROUTING: Uses the Notify Dispatcher script (reminderHomeOrAll
     type) – notifies persons currently home, falls back to all if nobody home.
@@ -42,21 +43,36 @@ blueprint:
           max: 100
           unit_of_measurement: "%"
           mode: slider
-    alert_interval:
-      name: Alert Interval (hours)
-      description: Minimum time between repeated notifications while moisture stays low.
-      default: 24
+    recovery_margin:
+      name: Recovery Margin (%)
+      description: >
+        The plant counts as watered once moisture reaches the threshold plus
+        this margin. Keeps the reminder from ending and restarting while the
+        value drifts around the threshold.
+      default: 5
       selector:
         number:
-          min: 1
-          max: 168
-          unit_of_measurement: h
+          min: 0
+          max: 50
+          unit_of_measurement: "%"
+          mode: box
+    reminder_interval:
+      name: Reminder Interval (minutes)
+      description: Time between repeated reminders while the soil stays dry.
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 1440
+          step: 5
+          unit_of_measurement: min
           mode: box
     debounce_seconds:
       name: Debounce (seconds)
       description: >
         The moisture sensor must stay below the threshold for this many seconds
-        before the notification is sent. Avoids spurious alerts from brief dips.
+        before the first notification is sent. Avoids spurious alerts from
+        brief dips.
       default: 60
       selector:
         number:
@@ -64,15 +80,16 @@ blueprint:
           max: 3600
           unit_of_measurement: s
           mode: box
-    last_alert_helper:
-      name: Last Alert Helper
+    silent_repeats:
+      name: Silent Repeats (Android)
       description: >
-        input_datetime helper that stores when the last notification was sent.
-        The automation updates this automatically after each alert.
+        When enabled, a repeated reminder stays silent (no sound, vibration or
+        pop-up) as long as the previous notification is still shown; a
+        dismissed notification alerts again on the next repeat. Uses
+        alert_once of the Android Companion App, no effect on iOS.
+      default: true
       selector:
-        entity:
-          domain: input_datetime
-          multiple: false
+        boolean: {}
     notify_dispatcher:
       name: Notify Dispatcher Script
       description: The Notify Dispatcher script instance used for presence-aware routing.
@@ -80,53 +97,76 @@ blueprint:
         entity:
           domain: script
           multiple: false
+  source_url: https://raw.githubusercontent.com/DerOetzi/home-assistant-helper-collection/refs/heads/main/blueprints/moisture_alert.yaml
+
+mode: restart
+max_exceeded: silent
 
 variables:
   moisture_sensor: !input moisture_sensor
   alert_threshold: !input alert_threshold
-  alert_interval: !input alert_interval
-  last_alert_helper: !input last_alert_helper
+  recovery_margin: !input recovery_margin
+  reminder_interval: !input reminder_interval
+  silent_repeats: !input silent_repeats
   plant_name: !input plant_name
+  notification_tag: "{{ this.entity_id | replace('.', '_') }}"
 
 trigger:
-  - platform: state
+  - id: dry
+    platform: numeric_state
     entity_id: !input moisture_sensor
+    below: !input alert_threshold
     for:
       seconds: !input debounce_seconds
 
-condition:
-  - alias: Moisture below threshold
-    condition: template
-    value_template: "{{ states(moisture_sensor) | float(-1) >= 0 and states(moisture_sensor) | float < alert_threshold }}"
-
-  - alias: Alert interval elapsed
-    condition: template
-    value_template: >
-      {% set last = states(last_alert_helper) %}
-      {% if last in ['unknown', 'unavailable'] %}
-        true
-      {% else %}
-        {{ (now().timestamp() - as_timestamp(last)) > alert_interval * 3600 }}
-      {% endif %}
+  - id: ha_start
+    platform: homeassistant
+    event: start
 
 action:
-  - alias: Send presence-aware notification
-    action: script.turn_on
-    target:
-      entity_id: !input notify_dispatcher
-    data:
-      variables:
-        notify_type: reminderHomeOrAll
-        title: Feuchtigkeitsalarm
-        message: "{{ plant_name }} braucht Wasser!"
-        reminder_count: 0
+  - alias: Moisture below threshold
+    condition: numeric_state
+    entity_id: !input moisture_sensor
+    below: !input alert_threshold
 
-  - alias: Persist last alert timestamp
-    action: input_datetime.set_datetime
-    target:
-      entity_id: !input last_alert_helper
-    data:
-      datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+  - alias: Remind repeatedly until watered
+    repeat:
+      while:
+        - condition: template
+          value_template: "true"
+      sequence:
+        - alias: Send presence-aware reminder
+          action: script.turn_on
+          target:
+            entity_id: !input notify_dispatcher
+          data:
+            variables:
+              notify_type: reminderHomeOrAll
+              title: Feuchtigkeitsalarm
+              message: "{{ plant_name }} braucht Wasser!"
+              reminder_count: "{{ repeat.index - 1 }}"
+              extra_data:
+                tag: "{{ notification_tag }}"
+                alert_once: "{{ silent_repeats | bool }}"
 
-mode: single
-max_exceeded: silent
+        - alias: Wait until watered or the interval elapses
+          wait_template: >
+            {{ states(moisture_sensor) | float(-1)
+               >= alert_threshold | float(0) + recovery_margin | float(0) }}
+          timeout:
+            minutes: "{{ reminder_interval }}"
+
+        - alias: Clear and stop once watered
+          if: "{{ wait.completed }}"
+          then:
+            - alias: Clear the reminder on all phones
+              action: script.turn_on
+              target:
+                entity_id: !input notify_dispatcher
+              data:
+                variables:
+                  notify_type: alert
+                  message: clear_notification
+                  extra_data:
+                    tag: "{{ notification_tag }}"
+            - stop: "Plant watered"
