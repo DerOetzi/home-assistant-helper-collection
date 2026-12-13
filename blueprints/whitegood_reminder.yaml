@@ -407,28 +407,23 @@ action:
             message: !input door_open_message
             reminder_count: 0
             extra_data:
-              tag: "{{ notification_tag }}_door"
+              tag: "{{ notification_tag }}"
 
   - alias: Stop if door opened while appliance is not running (stops empty reminders)
     if:
       - "{{ trigger.id == 'door_opened' }}"
       - "{{ states(power_sensor) | float(0) <= standby_power_limit | float(0) }}"
     then:
-      - alias: Clear the reminder if one was pending (or the status is unknown)
-        if: >
-          {{ status_entity == {}
-             or (states(status_entity) or '').startswith('Nicht geleert') }}
-        then:
-          - alias: Clear the reminder on all phones
-            action: script.turn_on
-            target:
-              entity_id: !input notify_dispatcher
-            data:
-              variables:
-                notify_type: alert
-                message: clear_notification
-                extra_data:
-                  tag: "{{ notification_tag }}"
+      - alias: Clear the notification on all phones
+        action: script.turn_on
+        target:
+          entity_id: !input notify_dispatcher
+        data:
+          variables:
+            notify_type: alert
+            message: clear_notification
+            extra_data:
+              tag: "{{ notification_tag }}"
       - alias: Update status to off
         if: "{{ status_entity != {} }}"
         then:
